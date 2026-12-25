@@ -2,7 +2,7 @@ use std::convert::TryFrom;
 use std::fmt;
 
 use bytes::Bytes;
-use http::uri::{self, Authority, Scheme, Uri};
+use http::uri::{Authority, Scheme};
 use http::HeaderValue;
 
 use crate::util::{IterExt, TryFromValues};
@@ -128,25 +128,38 @@ impl OriginOrNull {
             return Some(OriginOrNull::Null);
         }
 
-        let uri = Uri::try_from(value.as_bytes()).ok()?;
+        // Serialized origins are strictly `scheme "://" host [ ":" port ]`
+        // with no path, query, fragment, userinfo, or uppercase scheme.
+        let bytes = value.as_bytes();
+        let pos = bytes.windows(3).position(|w| w == b"://")?;
+        let (scheme_bytes, rest) = bytes.split_at(pos);
+        let auth_bytes = &rest[3..];
 
-        let (scheme, auth) = match uri.into_parts() {
-            uri::Parts {
-                scheme: Some(scheme),
-                authority: Some(auth),
-                path_and_query: None,
-                ..
-            } => (scheme, auth),
-            uri::Parts {
-                scheme: Some(ref scheme),
-                authority: Some(ref auth),
-                path_and_query: Some(ref p),
-                ..
-            } if p == "/" => (scheme.clone(), auth.clone()),
-            _ => {
-                return None;
+        if !scheme_bytes
+            .first()
+            .map_or(false, |b| b.is_ascii_alphabetic())
+            || scheme_bytes.iter().any(|b| b.is_ascii_uppercase())
+        {
+            return None;
+        }
+        let scheme = Scheme::try_from(scheme_bytes).ok()?;
+
+        let auth = Authority::try_from(auth_bytes).ok()?;
+        if auth.as_str().contains('@') || auth.host().is_empty() {
+            return None;
+        }
+        match &auth.as_str()[auth.host().len()..] {
+            "" => {}
+            port_part => {
+                let port_str = port_part.strip_prefix(':')?;
+                if port_str.is_empty()
+                    || !port_str.bytes().all(|b| b.is_ascii_digit())
+                    || auth.port_u16().is_none()
+                {
+                    return None;
+                }
             }
-        };
+        }
 
         Some(OriginOrNull::Origin(scheme, auth))
     }
@@ -203,5 +216,73 @@ mod tests {
 
         let headers = test_encode(Origin::NULL);
         assert_eq!(headers["origin"], "null");
+    }
+
+    #[test]
+    fn reject_invalid_origins() {
+        let invalid = [
+            "",
+            "null ",
+            " null",
+            "NULL",
+            "example.com",
+            "//example.com",
+            "://example.com",
+            "1http://example.com",
+            "http:/example.com",
+            "http:example.com",
+            "http://example.com/",
+            "http://example.com/path",
+            "http://example.com?",
+            "http://example.com?query=1",
+            "http://example.com#",
+            "http://example.com#fragment",
+            "http://example.com /",
+            " http://example.com",
+            "http://example.com ",
+            "HTTP://example.com",
+            "Https://example.com",
+            "HTTP://EXAMPLE.COM",
+            "http://user@example.com",
+            "http://user:pass@example.com",
+            "http://example.com:",
+            "http://example.com:abc",
+            "http://example.com:99999",
+            "http://:80",
+            "http://[::1]:",
+            "http://[::1]abc",
+            "http://example.com:80:80",
+        ];
+
+        for s in &invalid {
+            assert_eq!(
+                test_decode::<Origin>(&[s]),
+                None,
+                "expected Origin decode to reject {:?}",
+                s
+            );
+        }
+
+        assert!(Origin::try_from_parts("HTTP", "example.com", None).is_err());
+        assert!(Origin::try_from_parts("http", "example.com/", None).is_err());
+        assert!(Origin::try_from_parts("http", "example.com#", None).is_err());
+        assert!(Origin::try_from_parts("http", "user@example.com", None).is_err());
+        assert!(Origin::try_from_parts("http", "example.com\0", None).is_err());
+    }
+
+    #[test]
+    fn valid_origins() {
+        let ipv6 = test_decode::<Origin>(&["http://[::1]:8080"]).unwrap();
+        assert_eq!(ipv6.scheme(), "http");
+        assert_eq!(ipv6.hostname(), "[::1]");
+        assert_eq!(ipv6.port(), Some(8080));
+
+        let custom_scheme = test_decode::<Origin>(&["ws+tls://example.com"]).unwrap();
+        assert_eq!(custom_scheme.scheme(), "ws+tls");
+        assert_eq!(custom_scheme.hostname(), "example.com");
+        assert_eq!(custom_scheme.port(), None);
+
+        let from_parts = Origin::try_from_parts("https", "example.com", 443).unwrap();
+        assert_eq!(from_parts.to_string(), "https://example.com:443");
     }
 }
