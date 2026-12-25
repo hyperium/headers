@@ -186,7 +186,11 @@ pub struct Bearer(HeaderValueString);
 impl Bearer {
     /// View the token part as a `&str`.
     pub fn token(&self) -> &str {
-        self.0.as_str()["Bearer ".len()..].trim_start()
+        self.0
+            .as_str()
+            .get("Bearer ".len()..)
+            .unwrap_or_default()
+            .trim_start()
     }
 }
 
@@ -215,7 +219,7 @@ mod tests {
     use http::header::HeaderMap;
 
     use super::super::{test_decode, test_encode};
-    use super::{Authorization, Basic, Bearer};
+    use super::{Authorization, Basic, Bearer, Credentials};
     use crate::HeaderMapExt;
 
     #[test]
@@ -301,6 +305,20 @@ mod tests {
     fn bearer_decode_extra_whitespaces() {
         let auth: Authorization<Bearer> = test_decode(&["Bearer   fpKL54jvWmEGVoRdCNjG"]).unwrap();
         assert_eq!(auth.0.token().as_bytes(), b"fpKL54jvWmEGVoRdCNjG");
+    }
+
+    #[test]
+    fn bearer_decode_bare_scheme_token_does_not_panic() {
+        for (input, expected) in [
+            ("Bearer", ""),
+            ("bearer", ""),
+            ("Bearer ", ""),
+            ("Bearer token", "token"),
+        ] {
+            let value = http::HeaderValue::from_static(input);
+            let decoded = <Bearer as Credentials>::decode(&value).unwrap();
+            assert_eq!(decoded.token(), expected);
+        }
     }
 }
 
