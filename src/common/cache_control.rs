@@ -495,6 +495,15 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_quoted_escaped_quote() {
+        let cc = test_decode::<CacheControl>(&[r#"x="a\", no-cache, b", no-store"#]).unwrap();
+        assert_eq!(test_encode(cc)["cache-control"], "no-store");
+
+        let cc = test_decode::<CacheControl>(&[r#"x="a\\", no-cache"#]).unwrap();
+        assert_eq!(test_encode(cc)["cache-control"], "no-cache");
+    }
+
+    #[test]
     fn test_parse_extension() {
         assert_eq!(
             test_decode::<CacheControl>(&["foo, no-cache, bar=baz"]).unwrap(),
