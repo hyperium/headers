@@ -495,6 +495,13 @@ mod tests {
     }
 
     #[test]
+    fn extension_preserves_no_store() {
+        let value = http::HeaderValue::from_bytes(b"no-store, x=\"\x80\"").unwrap();
+        let cc = <CacheControl as crate::Header>::decode(&mut [value].iter()).unwrap();
+        assert!(cc.no_store());
+    }
+
+    #[test]
     fn test_parse_extension() {
         assert_eq!(
             test_decode::<CacheControl>(&["foo, no-cache, bar=baz"]).unwrap(),
