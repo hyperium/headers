@@ -51,8 +51,10 @@ impl Range {
     /// Creates a `Range` header from bounds.
     pub fn bytes(bounds: impl RangeBounds<u64>) -> Result<Self, InvalidRange> {
         let v = match (bounds.start_bound(), bounds.end_bound()) {
-            (Bound::Included(start), Bound::Included(end)) => format!("bytes={}-{}", start, end),
-            (Bound::Included(start), Bound::Excluded(&end)) => {
+            (Bound::Included(start), Bound::Included(end)) if start <= end => {
+                format!("bytes={}-{}", start, end)
+            }
+            (Bound::Included(start), Bound::Excluded(end)) if start < end => {
                 format!("bytes={}-{}", start, end - 1)
             }
             (Bound::Included(start), Bound::Unbounded) => format!("bytes={}-", start),
@@ -455,4 +457,13 @@ fn test_to_unsatisfiable_range_suffix() {
     let range = super::test_decode::<Range>(&["bytes=-350"]).unwrap();
     let bounds = range.satisfiable_ranges(100).next();
     assert_eq!(bounds, None);
+}
+
+#[test]
+fn test_bytes_rejects_empty_ranges() {
+    assert!(Range::bytes(0..0).is_err());
+    assert!(Range::bytes(3..3).is_err());
+    assert!(Range::bytes((Bound::Included(5), Bound::Included(3))).is_err());
+    assert!(Range::bytes(3..4).is_ok());
+    assert!(Range::bytes(3..=3).is_ok());
 }
