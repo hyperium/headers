@@ -53,8 +53,16 @@ impl FromIterator<HeaderName> for AccessControlRequestHeaders {
     where
         I: IntoIterator<Item = HeaderName>,
     {
-        let flat = iter.into_iter().map(HeaderValue::from).collect();
-        AccessControlRequestHeaders(flat)
+        // Fetch joins the names without a space, unlike `FlatCsv`.
+        let mut names = String::new();
+        for name in iter {
+            if !names.is_empty() {
+                names.push(',');
+            }
+            names.push_str(name.as_str());
+        }
+        let value = HeaderValue::from_str(&names).expect("header names are valid header values");
+        AccessControlRequestHeaders(value.into())
     }
 }
 
@@ -83,7 +91,7 @@ mod tests {
         let headers = test_encode(req_headers);
         assert_eq!(
             headers["access-control-request-headers"],
-            "cache-control, if-range"
+            "cache-control,if-range"
         );
     }
 }
