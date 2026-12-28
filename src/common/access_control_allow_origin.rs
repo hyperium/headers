@@ -167,4 +167,30 @@ mod tests {
         let headers = test_encode(allow_origin);
         assert_eq!(headers["access-control-allow-origin"], "null");
     }
+
+    #[test]
+    fn reject_invalid_origins() {
+        let invalid = [
+            "http://web-platform.test:8000/",
+            "http://web-platform.test:8000#",
+            "http://web-platform.test:8000?",
+            "HTTP://web-platform.test:8000",
+            "http://user@web-platform.test:8000",
+            "http://web-platform.test:8000:",
+        ];
+
+        for s in &invalid {
+            assert_eq!(
+                test_decode::<AccessControlAllowOrigin>(&[s]),
+                None,
+                "expected AccessControlAllowOrigin decode to reject {:?}",
+                s
+            );
+            assert!(
+                AccessControlAllowOrigin::try_from(*s).is_err(),
+                "expected AccessControlAllowOrigin::try_from to reject {:?}",
+                s
+            );
+        }
+    }
 }
