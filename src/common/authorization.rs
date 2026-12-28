@@ -183,6 +183,25 @@ impl Credentials for Basic {
 /// Token holder for Bearer Authentication, most often seen with oauth
 pub struct Bearer(HeaderValueString);
 
+fn is_valid_bearer_token(token: &str) -> bool {
+    if token.is_empty() {
+        return true;
+    }
+
+    let bytes = token.as_bytes();
+    let is_token_char =
+        |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'+' | b'/');
+
+    match bytes.iter().position(|&b| b == b'=') {
+        None => bytes.iter().all(|&b| is_token_char(b)),
+        Some(pos) => {
+            pos > 0
+                && bytes[..pos].iter().all(|&b| is_token_char(b))
+                && bytes[pos..].iter().all(|&b| b == b'=')
+        }
+    }
+}
+
 impl Bearer {
     /// View the token part as a `&str`.
     pub fn token(&self) -> &str {
@@ -198,11 +217,20 @@ impl Credentials for Bearer {
     const SCHEME: &'static str = "Bearer";
 
     fn decode(value: &HeaderValue) -> Option<Self> {
-        debug_assert!(
-            value.as_bytes()[..Self::SCHEME.len()].eq_ignore_ascii_case(Self::SCHEME.as_bytes()),
-            "HeaderValue to decode should start with \"Bearer ..\", received = {:?}",
-            value,
-        );
+        let value_str = value.to_str().ok()?;
+        let scheme = value_str.get(..Self::SCHEME.len())?;
+        if !scheme.eq_ignore_ascii_case(Self::SCHEME) {
+            return None;
+        }
+
+        let rest = &value_str[Self::SCHEME.len()..];
+        if !rest.is_empty() && !rest.starts_with(' ') {
+            return None;
+        }
+
+        if !is_valid_bearer_token(rest.trim_start_matches(' ')) {
+            return None;
+        }
 
         HeaderValueString::from_val(value).ok().map(Bearer)
     }
@@ -318,6 +346,36 @@ mod tests {
             let value = http::HeaderValue::from_static(input);
             let decoded = <Bearer as Credentials>::decode(&value).unwrap();
             assert_eq!(decoded.token(), expected);
+        }
+    }
+
+    #[test]
+    fn bearer_decode_rejects_invalid_credentials() {
+        for input in [
+            "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+            "Bearer    foo, Bearer bar",
+            "Bearer foo bar",
+            "Bearer foo,bar",
+            "Bearer ==",
+            "Bearer foo=bar",
+            "Bearerx foo",
+            "Bearer\tfoo",
+        ] {
+            let value = http::HeaderValue::from_static(input);
+            assert!(
+                <Bearer as Credentials>::decode(&value).is_none(),
+                "should reject {:?}",
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn bearer_decode_accepts_token68() {
+        for token in ["token", "abc==", "a-b.c_d~e+f/g"] {
+            let value = http::HeaderValue::from_str(&format!("Bearer {}", token)).unwrap();
+            let decoded = <Bearer as Credentials>::decode(&value).unwrap();
+            assert_eq!(decoded.token(), token);
         }
     }
 }
