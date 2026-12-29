@@ -15,11 +15,16 @@ where
         .flat_map(|value| {
             value.to_str().into_iter().flat_map(|string| {
                 let mut in_quotes = false;
+                let mut escaped = false;
                 string
                     .split(move |c| {
                         #[allow(clippy::collapsible_else_if)]
                         if in_quotes {
-                            if c == '"' {
+                            if escaped {
+                                escaped = false;
+                            } else if c == '\\' {
+                                escaped = true;
+                            } else if c == '"' {
                                 in_quotes = false;
                             }
                             false // dont split
