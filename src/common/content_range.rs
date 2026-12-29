@@ -55,20 +55,26 @@ impl ContentRange {
     ) -> Result<ContentRange, InvalidContentRange> {
         let complete_length = complete_length.into();
 
+        let err = || InvalidContentRange { _inner: () };
+
         let start = match range.start_bound() {
             Bound::Included(&s) => s,
-            Bound::Excluded(&s) => s + 1,
+            Bound::Excluded(&s) => s.checked_add(1).ok_or_else(err)?,
             Bound::Unbounded => 0,
         };
 
         let end = match range.end_bound() {
             Bound::Included(&e) => e,
-            Bound::Excluded(&e) => e - 1,
+            Bound::Excluded(&e) => e.checked_sub(1).ok_or_else(err)?,
             Bound::Unbounded => match complete_length {
-                Some(max) => max - 1,
-                None => return Err(InvalidContentRange { _inner: () }),
+                Some(max) => max.checked_sub(1).ok_or_else(err)?,
+                None => return Err(err()),
             },
         };
+
+        if start > end {
+            return Err(err());
+        }
 
         Ok(ContentRange {
             range: Some((start, end)),
@@ -236,3 +242,11 @@ test_header!(test_bytes_unknown_range,
             vec![b"bytes 1-2-3/500"],
             None::<ContentRange>);
 */
+
+#[test]
+fn test_bytes_rejects_empty_ranges() {
+    assert!(ContentRange::bytes(0..0, 500).is_err());
+    assert!(ContentRange::bytes(3..3, 500).is_err());
+    assert!(ContentRange::bytes(.., 0).is_err());
+    assert!(ContentRange::bytes(3..4, 500).is_ok());
+}
