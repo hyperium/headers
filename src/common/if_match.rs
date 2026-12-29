@@ -101,6 +101,13 @@ mod tests {
     }
 
     #[test]
+    fn precondition_passes_non_ascii_etag() {
+        let value = http::HeaderValue::from_bytes(b"\"\x80\"").unwrap();
+        let tag = <ETag as crate::Header>::decode(&mut [value].iter()).unwrap();
+        assert!(IfMatch::from(tag.clone()).precondition_passes(&tag));
+    }
+
+    #[test]
     fn precondition_any() {
         let foo = ETag::from_static("\"foo\"");
 

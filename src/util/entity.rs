@@ -226,13 +226,13 @@ impl EntityTagRange {
 
     fn matches_if<F>(&self, entity: &EntityTag, func: F) -> bool
     where
-        F: Fn(&EntityTag<&str>, &EntityTag) -> bool,
+        F: Fn(&EntityTag<&[u8]>, &EntityTag) -> bool,
     {
         match *self {
             EntityTagRange::Any => true,
             EntityTagRange::Tags(ref tags) => tags
-                .iter()
-                .flat_map(EntityTag::<&str>::parse)
+                .iter_bytes()
+                .flat_map(EntityTag::<&[u8]>::parse)
                 .any(|tag| func(&tag, entity)),
         }
     }

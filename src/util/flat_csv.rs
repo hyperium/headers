@@ -62,6 +62,41 @@ impl<Sep: Separator> FlatCsv<Sep> {
                 .map(|item| item.trim())
         })
     }
+
+    pub(crate) fn iter_bytes(&self) -> impl Iterator<Item = &[u8]> {
+        let mut in_quotes = false;
+        self.value
+            .as_bytes()
+            .split(move |&b| {
+                #[allow(clippy::collapsible_else_if)]
+                if in_quotes {
+                    if b == b'"' {
+                        in_quotes = false;
+                    }
+                    false // dont split
+                } else {
+                    if b == Sep::BYTE {
+                        true // split
+                    } else {
+                        if b == b'"' {
+                            in_quotes = true;
+                        }
+                        false // dont split
+                    }
+                }
+            })
+            .map(|item| {
+                let start = item
+                    .iter()
+                    .position(|b| !b.is_ascii_whitespace())
+                    .unwrap_or(item.len());
+                let end = item
+                    .iter()
+                    .rposition(|b| !b.is_ascii_whitespace())
+                    .map_or(start, |index| index + 1);
+                &item[start..end]
+            })
+    }
 }
 
 impl<Sep: Separator> TryFromValues for FlatCsv<Sep> {
