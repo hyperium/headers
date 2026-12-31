@@ -70,6 +70,11 @@ impl Authorization<Bearer> {
     pub fn token(&self) -> &str {
         self.0.token()
     }
+
+    /// View the complete `Bearer <token>` authorization value.
+    pub fn as_str(&self) -> &str {
+        self.0 .0.as_str()
+    }
 }
 
 impl<C: Credentials> Header for Authorization<C> {
@@ -287,6 +292,13 @@ mod tests {
         let headers = test_encode(auth);
 
         assert_eq!(headers["authorization"], "Bearer fpKL54jvWmEGVoRdCNjG",);
+    }
+
+    #[test]
+    fn bearer_as_str_returns_full_value() {
+        let auth = Authorization::bearer("fpKL54jvWmEGVoRdCNjG").unwrap();
+
+        assert_eq!(auth.as_str(), "Bearer fpKL54jvWmEGVoRdCNjG");
     }
 
     #[test]
